@@ -1,6 +1,6 @@
 ---
 layout:     post
-title:      【豆腐两岸】Vol.01 《三個動物》的动权起源故事（含播客全文🌟）
+title:      【豆腐两岸】1. 《三個動物》的动权起源故事（含播客全文🌟）
 subtitle:     
 date:       2025-07-19
 author:     Q, Jojo

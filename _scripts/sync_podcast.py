@@ -36,8 +36,22 @@ def read_episodes(page):
     return programme["episodes"]
 
 
+def normalize_title(title):
+    """Use a numeric prefix and preserve the series and language labels."""
+    numbered = re.match(
+        r"^((?:[（(]EN[)）]\s*)?(?:(?:【[^】]+】|豆腐(?:两岸|国际|國際|问答))\s*)?)"
+        r"(?:vol(?:ume)?\.?\s*([0-9]+)\.?(?![0-9])|([0-9]+)\.(?![0-9]))\s*",
+        title,
+        re.IGNORECASE,
+    )
+    if not numbered:
+        return title
+    prefix, volume, number = numbered.groups()
+    return f"{prefix}{int(volume or number)}. {title[numbered.end():]}"
+
+
 def render_post(episode, published):
-    title = json.dumps(" ".join(episode["title"].split()), ensure_ascii=False)
+    title = json.dumps(normalize_title(" ".join(episode["title"].split())), ensure_ascii=False)
     notes = episode.get("description") or ""
     # The source supplies plain text. Escape both HTML and Liquid syntax.
     notes = html.escape(notes).replace("{", "&#123;").replace("}", "&#125;")
