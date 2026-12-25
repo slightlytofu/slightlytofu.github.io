@@ -71,6 +71,76 @@ def render_post(episode, published):
     )
 
 
+
+APPLE_SHOW = 1794418651
+APPLE_LOOKUP = (
+    f"https://itunes.apple.com/lookup?id={APPLE_SHOW}"
+    "&country=cn&entity=podcastEpisode&limit=200"
+)
+
+
+def title_key(title):
+    return "".join(c for c in normalize_title(title.strip()).casefold() if c.isalnum())
+
+
+def apple_catalog():
+    with urlopen(APPLE_LOOKUP, timeout=25) as response:
+        rows = json.load(response)["results"]
+    catalog = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("collectionId") != APPLE_SHOW:
+            continue
+        track = str(row.get("trackId"))
+        if row.get("kind") != "podcast-episode" or not re.fullmatch("[0-9]+", track):
+            continue
+        try:
+            day = datetime.fromisoformat(row["releaseDate"].replace("Z", "+00:00"))
+            catalog.append((title_key(row["trackName"]), day.astimezone(POST_TIMEZONE).date(), track))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            continue
+    if not catalog:
+        raise ValueError("No Apple episodes returned")
+    return catalog
+
+
+def apple_player(track):
+    return (
+        '<iframe title="Apple Podcasts" allow="autoplay *; encrypted-media *; fullscreen *; clipboard-write" '
+        'frameborder="0" height="160" width="640" style="width:100%;max-width:640px;overflow:hidden;border-radius:12px;" '
+        'sandbox="allow-forms allow-popups allow-same-origin allow-scripts allow-top-navigation-by-user-activation" '
+        f'src="https://embed.podcasts.apple.com/cn/podcast/id{APPLE_SHOW}?i={track}"></iframe>'
+    )
+
+
+def fill_players(posts):
+    # Revisit pending posts even after they leave the Xiaoyuzhou rolling window.
+    catalog = None
+    for path in sorted(posts.glob("*-podcast-*.md")):
+        content = path.read_text(encoding="utf-8")
+        marker = "\n## 收听\n\n"
+        if "embed.podcasts.apple.com" in content or content.count(marker) != 1:
+            continue
+        if catalog is None:
+            try:
+                catalog = apple_catalog()
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                print(f"::warning::Apple lookup failed, retry next sync: {error}")
+                return
+        try:
+            title = json.loads(content.split("\ntitle: ", 1)[1].splitlines()[0])
+            day = datetime.fromisoformat(path.name[:10]).date()
+        except (ValueError, IndexError):
+            continue
+        matches = {track for key, date, track in catalog
+                   if key and key == title_key(title) and abs((date - day).days) <= 1}
+        if len(matches) != 1:
+            print(f"Pending Apple match: {path.name}")
+            continue
+        player = apple_player(matches.pop())
+        path.write_text(content.replace(marker, marker + player + "\n\n", 1), encoding="utf-8")
+        print(f"Added Apple player: {path.name}")
+
+
 def sync(episodes, posts):
     existing = set()
     for path in posts.glob("*.md"):
@@ -114,3 +184,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     page = args.source_file.read_text(encoding="utf-8") if args.source_file else fetch_page()
     sync(read_episodes(page), SITE / "_posts")
+    if not args.source_file:
+        fill_players(SITE / "_posts")
